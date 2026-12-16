@@ -1,0 +1,9 @@
+secrets/
+*.env
+!versions.env
+!secrets.example/*.env
+*.tfvars
+*.tfstate*
+.terraform/
+*.tfplan
+.DS_Store

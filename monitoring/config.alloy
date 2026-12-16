@@ -1,0 +1,110 @@
+// Grafana Alloy: host, container, Postgres and Qdrant metrics plus container and
+// journal logs, pushed to Grafana Cloud. No port is opened to the outside.
+// Values come from /srv/app/secrets/grafana.env.
+
+prometheus.exporter.unix "host" {
+  procfs_path = "/host/proc"
+  sysfs_path  = "/host/sys"
+  rootfs_path = "/host/root"
+}
+
+// Sockets are reached through the host-root mount, not mounted as files: a Docker
+// restart recreates them and a file mount would keep the dead one.
+prometheus.exporter.cadvisor "containers" {
+  docker_host      = "unix:///host/root/run/docker.sock"
+  containerd_host  = "/host/root/run/containerd/containerd.sock"
+  docker_only      = true
+  storage_duration = "5m"
+}
+
+// Role alloy_monitor has pg_monitor only: statistics, no table data.
+prometheus.exporter.postgres "pg" {
+  data_source_names = [string.format("postgresql://alloy_monitor:%s@127.0.0.1:5432/app?sslmode=disable", sys.env("PG_MONITOR_PASSWORD"))]
+}
+
+prometheus.scrape "all" {
+  targets = array.concat(
+    prometheus.exporter.unix.host.targets,
+    prometheus.exporter.cadvisor.containers.targets,
+    prometheus.exporter.postgres.pg.targets,
+    [{"__address__" = "127.0.0.1:6333", "job" = "qdrant"}],
+  )
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.instance.receiver]
+}
+
+prometheus.relabel "instance" {
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("SERVER_NAME")
+  }
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = sys.env("PROM_URL")
+    basic_auth {
+      username = sys.env("PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+}
+
+discovery.docker "containers" {
+  host = "unix:///host/root/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///host/root/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  labels     = {host = sys.env("SERVER_NAME")}
+  forward_to = [loki.write.cloud.receiver]
+}
+
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "tag"
+  }
+}
+
+// sudo lines carry whole command lines, which can include secrets: dropped.
+loki.process "journal" {
+  stage.drop {
+    source = "tag"
+    value  = "sudo"
+  }
+  forward_to = [loki.write.cloud.receiver]
+}
+
+loki.source.journal "host" {
+  path          = "/host/root/var/log/journal"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {host = sys.env("SERVER_NAME"), source = "journal"}
+  forward_to    = [loki.process.journal.receiver]
+}
+
+loki.write "cloud" {
+  endpoint {
+    url = sys.env("LOKI_URL")
+    basic_auth {
+      username = sys.env("LOKI_USER")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# Staging = compose.yml plus this. Staging never writes to prod's backups.
+services:
+  postgres:
+    command: [postgres]   # no WAL archiving
+    mem_limit: 2g
+  api:
+    mem_limit: 2g
+  worker:
+    mem_limit: 2g
+  alloy:
+    profiles: [prod]
+  qdrant:
+    mem_limit: 2g

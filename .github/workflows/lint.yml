@@ -1,0 +1,43 @@
+# Static checks only: nothing here proves a deploy or a restore works.
+name: Lint
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TF_VAR_state_passphrase: lint-only-not-a-secret
+    steps:
+      - uses: actions/checkout@v5
+      - name: ShellCheck
+        run: shellcheck -S warning -x provision/*.sh backup/*.sh
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: Compose config (prod and staging)
+        run: |
+          t=$(mktemp -d); cp secrets.example/*.env "$t/"
+          sed "s|/srv/app/secrets|$t|g" compose.yml > "$t/compose.yml"
+          dc() { docker compose --project-directory . -f "$t/compose.yml" "$@"; }
+          dc --env-file versions.env config -q
+          dc -f compose.staging.yml --env-file versions.env config -q
+      - name: Sample app
+        run: |
+          python3 -m py_compile sample-app/app.py
+          docker build -q sample-app
+      - name: Alloy syntax
+        run: |
+          . ./versions.env
+          docker run --rm -v "$PWD/monitoring:/c:ro" "$ALLOY_IMAGE" fmt /c/config.alloy >/dev/null
+      - uses: opentofu/setup-opentofu@v1
+      - name: OpenTofu
+        run: |
+          tofu fmt -check -diff -recursive
+          for d in tofu monitoring; do
+            tofu -chdir=$d init -backend=false -input=false
+            tofu -chdir=$d validate
+          done

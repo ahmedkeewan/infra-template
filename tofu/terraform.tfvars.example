@@ -1,0 +1,7 @@
+account_id  = ""
+zone_id     = ""
+domain      = "example.com"
+name        = "acme-prod"
+team_emails = ["you@example.com"]
+api_public  = true
+# export TF_VAR_state_passphrase=... and CLOUDFLARE_API_TOKEN=... in your shell

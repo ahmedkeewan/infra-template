@@ -1,0 +1,104 @@
+# One server: API, workers and data stores. Every port is loopback-only; the
+# outside world comes in through the Cloudflare Tunnel (a host service, not here).
+# Run: docker compose --env-file versions.env ...
+# Secrets: /srv/app/secrets/*.env (templates in secrets.example/). format: raw
+# keeps "$" in passwords literal (Compose 2.30+).
+name: app
+
+x-app: &app
+  image: ${APP_IMAGE:?set in versions.env}
+  build: ./sample-app   # EDIT: delete this line when APP_IMAGE is your own image
+  restart: unless-stopped
+  env_file: [{path: /srv/app/secrets/app.env, format: raw}]
+  # Long jobs finish before the container is killed.
+  stop_grace_period: 5m
+  depends_on:
+    postgres: {condition: service_healthy}
+    qdrant: {condition: service_started}
+
+services:
+  api:
+    <<: *app
+    command: [python, app.py, api]        # EDIT: your start command
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:              # EDIT: needs curl in the image
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      retries: 5
+      start_period: 30s
+    mem_limit: 4g
+
+  # One service per kind of worker, so each gets its own memory limit.
+  worker:
+    <<: *app
+    command: [python, app.py, worker]     # EDIT
+    mem_limit: 4g
+
+  # Run by deploy.sh before the new app starts.
+  migrate:
+    <<: *app
+    command: [python, app.py, migrate]    # EDIT
+    restart: "no"
+    profiles: [tools]
+
+  postgres:
+    build: ./images/postgres
+    image: app-postgres:17.5
+    restart: unless-stopped
+    command: [postgres, -c, archive_mode=on, -c, "archive_command=pgbackrest archive-push %p", -c, archive_timeout=300]
+    env_file:
+      - {path: /srv/app/secrets/postgres.env, format: raw}
+      - {path: /srv/app/secrets/pgbackrest.env, format: raw}
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      # pgBackRest reads every option from env vars; no config file.
+      PGBACKREST_STANZA: main
+      PGBACKREST_PG1_PATH: /var/lib/postgresql/data
+      PGBACKREST_PG1_USER: app
+      PGBACKREST_REPO1_TYPE: s3
+      PGBACKREST_REPO1_S3_REGION: auto
+      PGBACKREST_REPO1_S3_URI_STYLE: path
+      PGBACKREST_REPO1_PATH: /pgbackrest
+      PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+      PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
+      PGBACKREST_REPO1_RETENTION_FULL: "14"
+      PGBACKREST_COMPRESS_TYPE: zst
+      PGBACKREST_START_FAST: "y"
+      PGBACKREST_LOG_LEVEL_FILE: "off"
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["${PGDATA_DIR:-/srv/app/data/postgres}:/var/lib/postgresql/data"]
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "app"]
+      interval: 10s
+      retries: 10
+    mem_limit: 4g
+
+  qdrant:
+    image: ${QDRANT_IMAGE:?set in versions.env}
+    restart: unless-stopped
+    ports: ["127.0.0.1:6333:6333"]
+    volumes: ["${QDRANT_DIR:-/srv/app/data/qdrant}:/qdrant/storage"]
+    mem_limit: 4g
+
+  # Metrics and logs to Grafana Cloud (prod only). It can reach the Docker
+  # socket, so treat it as root on the host.
+  alloy:
+    image: ${ALLOY_IMAGE:?set in versions.env}
+    restart: unless-stopped
+    command: [run, --server.http.listen-addr=127.0.0.1:12345, --storage.path=/var/lib/alloy/data, /etc/alloy/config.alloy]
+    # required: false only so staging parses; prod needs the file.
+    env_file: [{path: /srv/app/secrets/grafana.env, format: raw, required: false}]
+    network_mode: host
+    volumes:
+      # Installed by deploy.sh: a path inside the repo would move on each deploy.
+      - /srv/app/config/config.alloy:/etc/alloy/config.alloy:ro
+      - /srv/app/data/alloy:/var/lib/alloy/data
+      - /:/host/root:ro,rslave
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    mem_limit: 512m
+
+# Adding a store: a service here (loopback port, /srv/app/data/<name>, mem_limit),
+# a dump step in backup/nightly.sh and a check in backup/restore-test.sh.
