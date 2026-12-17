@@ -10,9 +10,15 @@ flock -n 9 || { echo "another deploy is running" >&2; exit 1; }
 new=/srv/app/infra.next cur=/srv/app/infra
 rm -rf "$new" && mkdir -p "$new"
 tar -xzf - -C "$new"
-if [ "$(cat /srv/app/role)" = staging ]; then
-  echo "COMPOSE_FILE=compose.yml:compose.staging.yml" >> "$new/versions.env"
+files=compose.yml
+[ "$(cat /srv/app/role)" != staging ] || files+=:compose.staging.yml
+# Kamal mode: api and worker are deployed by Kamal; this deploys the rest.
+kamal=false; [ ! -e /srv/app/kamal ] || kamal=true
+if $kamal; then
+  files+=:compose.kamal.yml
+  docker network inspect kamal >/dev/null 2>&1 || docker network create kamal
 fi
+echo "COMPOSE_FILE=$files" >> "$new/versions.env"
 dc() { local d=$1; shift; (cd "$d" && docker compose --env-file versions.env "$@"); }
 
 dc "$new" config -q
@@ -29,7 +35,7 @@ rollback() {
 }
 trap rollback ERR
 dc "$new" up -d --wait postgres qdrant
-dc "$new" run --rm -T migrate
+$kamal || dc "$new" run --rm -T migrate   # Kamal runs it in .kamal/hooks/pre-deploy
 alloy_config "$new"
 dc "$new" up -d --wait --remove-orphans
 # Picks up a config change (naming it would start it on staging, so prod only).

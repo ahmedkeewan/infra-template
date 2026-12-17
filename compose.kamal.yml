@@ -1,0 +1,14 @@
+# Kamal mode = compose.yml plus this: Compose keeps the data stores and Alloy,
+# Kamal runs api and worker (config/deploy.yml). Enabled per server by
+# /srv/app/kamal; deploy.sh adds this file and creates the network.
+services:
+  # Never started here: Kamal owns them. "kamal-off" is a profile nobody enables.
+  api: {profiles: [kamal-off]}
+  worker: {profiles: [kamal-off]}
+  migrate: {profiles: [kamal-off]}
+# Kamal's app containers join the "kamal" network, so postgres and qdrant
+# keep their hostnames there.
+networks:
+  default:
+    name: kamal
+    external: true

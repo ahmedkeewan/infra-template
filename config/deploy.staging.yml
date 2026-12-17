@@ -1,0 +1,7 @@
+servers:
+  web:
+    hosts: [app-staging-ssh.example.com]   # EDIT: `tofu output` ssh host for staging
+    options: {memory: 2g}
+  worker:
+    hosts: [app-staging-ssh.example.com]   # EDIT
+    options: {memory: 2g}             # as compose.staging.yml

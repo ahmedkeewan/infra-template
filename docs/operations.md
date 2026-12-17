@@ -22,6 +22,31 @@ The same commands work on staging: Deploy adds the staging override to
 - A failed deploy restarts the previous version. Check the workflow log, then
   `dc ps` on the server.
 
+## Kamal (optional)
+
+Deploy restarts `api`, so requests fail for a few seconds. [Kamal](https://kamal-deploy.org)
+avoids that: it starts the new `api` next to the old one and switches traffic once
+`/health` passes. In Kamal mode Kamal runs `api` and `worker` (`config/deploy.yml`);
+Compose and the Deploy workflow keep running everything else. Kamal deploys run
+from your machine, as your own server user. CI deploys do not cover Kamal yet.
+
+**Switch a server over** (staging first). Postgres and Qdrant restart once, when
+they move to the `kamal` network:
+
+```bash
+ssh app 'sudo touch /srv/app/kamal'
+# Run the Deploy workflow, then stop the Compose app so Kamal can take port 8000:
+ssh app 'cd /srv/app/infra && sudo docker compose --env-file versions.env --profile kamal-off rm -sf api worker'
+gem install kamal -v 2.12.0           # needs Ruby, Docker and cloudflared locally
+kamal setup -d staging                # first time; later: kamal deploy -d staging
+```
+
+- **Deploy:** `kamal deploy -d production`. `.kamal/hooks/pre-deploy` runs the
+  migration first, as Deploy does.
+- **Rollback:** `kamal rollback -d production <version>`. `kamal app containers -d production` lists versions.
+- **Infra changes** (Compose, backups, Alloy) still go through the Deploy workflow.
+- **Back to Compose:** `kamal remove -d production`, delete `/srv/app/kamal`, run Deploy.
+
 ## Changing the server
 
 Users, cron and the deploy script are applied by bootstrap, not by Deploy:

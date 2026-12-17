@@ -1,0 +1,5 @@
+servers:
+  web:
+    hosts: [app-production-ssh.example.com]   # EDIT: `tofu output` ssh host for production
+  worker:
+    hosts: [app-production-ssh.example.com]   # EDIT
