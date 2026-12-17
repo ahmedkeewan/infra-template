@@ -1,0 +1,44 @@
+# Optional: zero-downtime deploys of api and worker with Kamal (kamal-deploy.org).
+# Compose still runs the data stores, Alloy and backups; see docs/operations.md.
+#   kamal deploy -d staging     # or -d production
+# Pinned and checked with Kamal 2.12.
+service: app
+image: app                       # EDIT: your app's name
+require_destination: true
+
+builder:
+  arch: amd64                    # EDIT: the server's architecture
+  context: sample-app            # EDIT: your app's build context
+# Kamal starts a registry on your machine and pushes over SSH: no registry account.
+registry:
+  server: localhost:5555
+
+servers:
+  web:
+    cmd: python app.py api       # EDIT: as in compose.yml
+    options:
+      env-file: /srv/app/secrets/app.env   # secrets stay on the server
+      memory: 4g
+  worker:
+    cmd: python app.py worker    # EDIT
+    stop_timeout: 300            # long jobs finish first (compose: stop_grace_period)
+    options:
+      env-file: /srv/app/secrets/app.env
+      memory: 4g
+
+# Same port as the Compose api, so the tunnel config does not change. Loopback
+# only: the tunnel is still the way in.
+proxy:
+  app_port: 8000
+  healthcheck:
+    path: /health
+  run:
+    bind_ips: [127.0.0.1]
+    http_port: 8000
+    https_port: 8443
+
+# Through Cloudflare Access, as your `ssh app`. Your server user, in the docker group.
+ssh:
+  user: <%= ENV.fetch("KAMAL_SSH_USER") { ENV["USER"] } %>
+  proxy_command: cloudflared access ssh --hostname %h
+  forward_agent: false

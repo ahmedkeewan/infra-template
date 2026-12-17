@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: ShellCheck
-        run: shellcheck -S warning -x provision/*.sh backup/*.sh
+        run: shellcheck -S warning -x provision/*.sh backup/*.sh .kamal/hooks/*
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Compose config (prod and staging)
@@ -25,6 +25,11 @@ jobs:
           dc() { docker compose --project-directory . -f "$t/compose.yml" "$@"; }
           dc --env-file versions.env config -q
           dc -f compose.staging.yml --env-file versions.env config -q
+          dc -f compose.kamal.yml --env-file versions.env config -q
+      - name: Kamal config
+        run: |
+          sudo gem install kamal -v 2.12.0 --no-document
+          for d in staging production; do kamal config -d "$d" >/dev/null; done
       - name: Sample app
         run: |
           python3 -m py_compile sample-app/app.py

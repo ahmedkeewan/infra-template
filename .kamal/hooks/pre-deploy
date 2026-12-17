@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Kamal runs this after the new image is on the server and before it boots it:
+# migrations first, as in deploy.sh. They must work with the previous version.
+set -euo pipefail
+kamal app exec ${KAMAL_DESTINATION:+-d "$KAMAL_DESTINATION"} --roles web --primary \
+  --version "$KAMAL_VERSION" python app.py migrate   # EDIT: your migrate command

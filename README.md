@@ -48,7 +48,7 @@ enough to read in an afternoon.
 - A hacked server must not be able to delete the last copy of the data.
 - Add a tool only when its absence hurts.
 
-**Built with:** Docker Compose, Cloudflare (Tunnel, Access, R2), OpenTofu,
+**Built with:** Docker Compose (Kamal optional), Cloudflare (Tunnel, Access, R2), OpenTofu,
 PostgreSQL with pgBackRest, Qdrant, Grafana Alloy and Cloud, GitHub Actions.
 
 ## Docs
@@ -66,6 +66,7 @@ PostgreSQL with pgBackRest, Qdrant, Grafana Alloy and Cloud, GitHub Actions.
 |---|---|
 | `compose.yml`, `compose.staging.yml`, `versions.env` | The stack and its pinned images |
 | `provision/` | Server setup, users, the deploy script |
+| `config/deploy*.yml`, `.kamal/`, `compose.kamal.yml` | Optional zero-downtime app deploys with Kamal |
 | `backup/` | Nightly backup, weekly restore test |
 | `monitoring/` | Grafana Alloy config; alerts and dashboard (OpenTofu) |
 | `tofu/` | Cloudflare: tunnel, DNS, Access, R2 buckets and lock |
